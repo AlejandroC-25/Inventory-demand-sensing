@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: cancellation_matches
+    description: Cancelaciones relacionadas con la venta que revierten.
+    columns:
+      - name: cancellation_id
+        data_tests: [unique, not_null]
+      - name: sale_id
+        data_tests: [unique, not_null]
+
+  - name: sales
+    description: Ventas con su cancelación posterior, si se encontró.
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
