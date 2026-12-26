@@ -3,3 +3,4 @@ fastexcel
 pyarrow
 duckdb
 tzdata
+dbt-duckdb

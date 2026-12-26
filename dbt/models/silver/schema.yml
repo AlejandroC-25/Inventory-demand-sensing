@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: retail_lines
+    description: Líneas de factura limpias y clasificadas.
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: sku
+        data_tests: [not_null]
+      - name: quantity
+        data_tests: [not_null]
+      - name: event_ts
+        data_tests: [not_null]
+      - name: line_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [sale, cancellation, stock_adjustment, zero_price, non_product]

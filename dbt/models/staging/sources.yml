@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: bronze
+    tables:
+      - name: online_retail
+        config:
+          meta:
+            external_location: "read_parquet('../data/bronze/online_retail/*/data.parquet')"
