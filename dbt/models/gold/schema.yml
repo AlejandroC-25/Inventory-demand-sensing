@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: weekly_demand
+    description: Demanda semanal por producto, en semanas completas.
+    columns:
+      - name: demand
+        data_tests: [not_null]
+
+  - name: demand_features
+    description: Features con solo la información disponible en as_of_date.
+    columns:
+      - name: mean_8w
+        data_tests: [not_null]
+      - name: target_demand
+        data_tests: [not_null]
+
+  - name: demand_features_leaky
+    description: Versión con fuga temporal, solo para el experimento.

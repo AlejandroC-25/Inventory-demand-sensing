@@ -4,3 +4,4 @@ pyarrow
 duckdb
 tzdata
 dbt-duckdb
+scikit-learn
