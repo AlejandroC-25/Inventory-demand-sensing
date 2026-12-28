@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: purchase_orders
+    description: Órdenes de compra en su versión más reciente.
+    columns:
+      - name: po_id
+        data_tests: [unique, not_null]
+
+  - name: movements
+    description: Movimientos de almacén sin duplicados y en piezas.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: quantity
+        data_tests: [not_null]
+      - name: movement_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [opening_balance, receipt, return, sale, loss]
+
+  - name: missing_files
+    description: Días abiertos sin archivo de movimientos.
+    columns:
+      - name: missing_date
+        data_tests:
+          - not_null

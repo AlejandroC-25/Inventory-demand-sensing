@@ -2,7 +2,15 @@ version: 2
 
 sources:
   - name: bronze
+    config:
+      meta:
+        external_location: "read_parquet('../data/bronze/{name}/*.parquet')"
     tables:
+      - name: wms_movements
+      - name: purchase_orders
+      - name: inventory_counts
+      - name: products
+      - name: suppliers
       - name: online_retail
         config:
           meta:
