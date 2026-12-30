@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / "data" / "warehouse.duckdb"
 OUTPUT = ROOT / "data" / "gold" / "forecasts.parquet"
 
-TEST_WEEKS = 26     # últimas semanas, reservadas para evaluar
+TEST_WEEKS = 26
+HISTORY_WEEKS =28    # últimas semanas, reservadas para evaluar
 RETRAIN_EVERY = 4   # semanas entre un entrenamiento y otro
 FEATURES = [
     "open_days", "target_month", "last_week", "mean_4w", "mean_8w",
@@ -51,10 +52,11 @@ def main() -> None:
         honest = con.sql("select * from main_gold.demand_features").pl().sort(order)
         leaky = con.sql("select * from main_gold.demand_features_leaky").pl().sort(order)
 
-    weeks = honest["target_week"].unique().sort().to_list()[-TEST_WEEKS:]
+    weeks = honest["target_week"].unique().sort().to_list()
+    weeks = weeks[-(HISTORY_WEEKS + TEST_WEEKS):]
     results = []
 
-    for start in range(0, TEST_WEEKS, RETRAIN_EVERY):
+    for start in range(0, len(weeks), RETRAIN_EVERY):
         block = weeks[start:start + RETRAIN_EVERY]
         # Se entrena solo con semanas anteriores a las que se van a predecir.
         past = pl.col("target_week") < block[0]
@@ -75,7 +77,9 @@ def main() -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     forecasts.write_parquet(OUTPUT)
 
-    print(f"Evaluación: {weeks[0]} a {weeks[-1]}, {forecasts.height:,} pronósticos")
+    first_test_week = weeks[HISTORY_WEEKS]
+    forecasts = forecasts.filter(pl.col("target_week") >= first_test_week)
+    print(f"Evaluación: {first_test_week} a {weeks[-1]}, {forecasts.height:,} pronósticos")
     print()
     print("Error (WAPE)                 En la prueba   En la realidad")
     leaky_reported = error(forecasts, "leaky_reported")
