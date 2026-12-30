@@ -97,58 +97,6 @@ The simulator covers 100 products over 739 days. One supplier starts delivering 
 | Renamed column | File is quarantined until a person approves the change |
 | Missing files | Detected with the store's calendar, then reconciled with counts |
 
-## Run it
-
-Requires Python 3.12 and Git. The commands below are for Windows PowerShell.
-
-1. Clone the repo and install the packages:
-
-```powershell
-git clone https://github.com/AlejandroC-25/Inventory-demand-sensing.git
-cd Inventory-demand-sensing
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-```
-
-2. Download [Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii), unzip it, and save it as `data/raw/online_retail_II.xlsx`.
-
-3. Load the sales and build the tables the simulator needs:
-
-```powershell
-.venv\Scripts\python src/ingestion/load_bronze.py
-cd dbt
-..\.venv\Scripts\dbt build --select +selected_skus
-cd ..
-```
-
-4. Simulate the warehouse and load its files:
-
-```powershell
-.venv\Scripts\python src/simulator/simulate.py
-.venv\Scripts\python src/simulator/make_source_files.py
-.venv\Scripts\python src/ingestion/load_simulated.py
-```
-
-5. Build everything, run the tests and score the pipeline:
-
-```powershell
-cd dbt
-..\.venv\Scripts\dbt build
-cd ..
-.venv\Scripts\python src/score_errors.py
-.venv\Scripts\python src/score_inventory.py
-```
-
-6. Run the forecast experiment and rebuild the results page:
-
-```powershell
-.venv\Scripts\python src/forecasting/leakage_experiment.py
-.venv\Scripts\python src/simulator/compare_policies.py
-.venv\Scripts\python src/dashboard/build.py
-```
-
-The simulation uses a fixed seed. Matching runs print the fingerprints `cfc7909765e4` (simulation) and `6ea4669386fa` (source files).
-
 ## Project structure
 
 ```
