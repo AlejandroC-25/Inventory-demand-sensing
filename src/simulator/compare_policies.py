@@ -180,6 +180,9 @@ def main() -> None:
         for name, columns in POLICIES.items()
     }
 
+    # Mismo pronóstico honesto, pero creyendo los días que promete el proveedor.
+    promised = {s: (SUPPLIERS[s], variation) for s, (_, variation) in lead_times.items()}
+
     rows = []
     for scenario in range(SCENARIOS):
         result = run(scenario, *shared, plan=None, z=0)
@@ -190,6 +193,9 @@ def main() -> None:
                 result = run(scenario, *shared, plan=plan, z=z)
                 rows.append({"policy": name, "level": level,
                              "scenario": scenario, **result})
+            result = run(scenario, *shared[:-1], promised, plan=plans["Honesto"], z=z)
+            rows.append({"policy": "Honesto, prometido", "level": level,
+                         "scenario": scenario, **result})
 
     results = pl.DataFrame(rows)
     results.write_parquet(RESULTS)

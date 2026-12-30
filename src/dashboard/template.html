@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory Demand Sensing</title>
+<meta name="description" content="A data pipeline graded against an answer key: inventory accuracy, supplier delays and forecast leakage.">
+<style>
+:root {
+  color-scheme: light;
+  --page: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --s1: #257de0; --s2: #f47230; --muted: #b4b4b4; --wash: #f4f4f4; --link: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --s1: #338ced; --s2: #e76624; --muted: #6a6a6a; --wash: #242424; --link: #84b9f3;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 880px; margin: 0 auto; padding: 56px 24px 72px; }
+h1 { font-size: 40px; line-height: 1.12; letter-spacing: -0.02em; margin: 0 0 16px; text-wrap: balance; }
+h2 { font-size: 27px; line-height: 1.22; letter-spacing: -0.01em; margin: 0 0 12px; text-wrap: balance; }
+h3 { font-size: 16px; line-height: 1.4; margin: 32px 0 2px; }
+p { margin: 0 0 14px; max-width: 66ch; }
+a { color: var(--link); }
+section { margin-top: 72px; }
+.lead { font-size: 20px; line-height: 1.5; }
+.sub { color: var(--ink-2); font-size: 14px; margin: 0 0 10px; }
+.note { color: var(--ink-2); font-size: 15px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; color: var(--ink-2); margin: 0 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 18px; height: 2px; border-radius: 1px; }
+.legend i.box { width: 10px; height: 10px; border-radius: 2px; }
+.chart { position: relative; outline-offset: 4px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart text.strong { fill: var(--ink); font-weight: 600; }
+.chart text.name { fill: var(--ink); font-size: 14px; }
+.tip {
+  position: absolute; top: 0; left: 0; pointer-events: none; visibility: hidden; z-index: 2;
+  background: var(--page); border: 1px solid var(--axis); border-radius: 6px;
+  padding: 8px 11px; font-size: 13px; line-height: 1.5; white-space: nowrap;
+}
+.tip div { display: flex; align-items: center; gap: 7px; color: var(--ink-2); }
+.tip b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tip i { width: 12px; height: 2px; flex: none; }
+details { margin-top: 10px; font-size: 14px; }
+summary { cursor: pointer; color: var(--ink-2); width: max-content; }
+.scroll { overflow-x: auto; max-height: 320px; margin-top: 8px; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; width: 100%; font-size: 14px; }
+th, td { text-align: right; padding: 7px 0 7px 12px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th { color: var(--ink-2); font-weight: 500; }
+label { display: block; font-size: 14px; color: var(--ink-2); margin: 20px 0 6px; }
+select {
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--page);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 9px 12px; width: 100%; max-width: 440px;
+}
+footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--grid); font-size: 14px; color: var(--ink-2); }
+footer p { max-width: 74ch; }
+@media (max-width: 560px) {
+  main { padding: 36px 18px 56px; }
+  h1 { font-size: 32px; } h2 { font-size: 23px; } .lead { font-size: 18px; }
+  section { margin-top: 56px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Inventory Demand Sensing</h1>
+    <p class="lead">A data pipeline that turns messy retail and warehouse files into a daily inventory, and flags the days it should not be trusted.</p>
+    <p>The sales are real: two years from a UK online retailer. The warehouse is simulated, with errors planted on purpose, so every result can be checked against an answer key.</p>
+    <p><a href="https://github.com/AlejandroC-25/inventory-demand-sensing">Code and method on GitHub</a></p>
+  </header>
+
+  <section>
+    <h2>Two lost files were enough to break the inventory</h2>
+    <p>Stock is cumulative, so one missing day carries forward forever. Without stock counts, only <span data-v="without"></span> of all daily balances were right. Reconciling with weekly counts raised that to <span data-v="with"></span>, and the pipeline flagged every balance that was still wrong.</p>
+    <h3>Products with exactly the right stock</h3>
+    <p class="sub">Share of 100 products, by day</p>
+    <div id="accuracy"></div>
+  </section>
+
+  <section>
+    <h2>One supplier slipped from 10 days to 16, and customers felt it</h2>
+    <p>Eastern Crafts kept promising 10 days. From January 2011 it took about 16, while the original purchasing rule kept trusting the promise.</p>
+    <h3>Actual delivery time</h3>
+    <p class="sub">Average days, by month the order was placed</p>
+    <div id="deliveries"></div>
+    <h3>Customer demand served from stock</h3>
+    <p class="sub">Share of units ordered, by quarter</p>
+    <div id="served"></div>
+  </section>
+
+  <section>
+    <h2>Seeing the future made the worst model look like the best</h2>
+    <p>Two identical models forecast weekly demand. One had features that accidentally included the week being predicted. In testing it looked like a clear winner. With only the data available at the time, it lost even to a simple median.</p>
+    <h3>Forecast error</h3>
+    <p class="sub">Units of error per unit ordered (WAPE), 26 weeks. Lower is better.</p>
+    <div id="forecast"></div>
+  </section>
+
+  <section>
+    <h2>In the warehouse, the choice of model barely mattered</h2>
+    <p>Each forecast then decided purchases for 26 weeks across 20 delivery scenarios. With measured delivery times, all three ended within a point of each other. Two things helped Eastern Crafts products more: adding safety stock, and planning with measured delivery times instead of promised ones.</p>
+    <h3>Demand served under each purchasing rule</h3>
+    <p class="sub">Average of 20 scenarios, June to December 2011. All but the initial policy use safety stock set for 95%.</p>
+    <div id="policies"></div>
+    <div class="scroll" id="policy-table"></div>
+  </section>
+
+  <section>
+    <h2>Look up a product</h2>
+    <p>Reconciled stock at the end of each day. Shaded days follow a missing file, before the next count confirmed the balance.</p>
+    <label for="product">Product</label>
+    <select id="product"></select>
+    <p class="sub" id="product-info" style="margin-top:14px"></p>
+    <div id="stock"></div>
+  </section>
+
+  <footer>
+    <p>Limits: planted errors are easier to detect than many real ones, simulated counts are always correct, and the purchasing test covers one 26-week period of demand.</p>
+    <p>Sales data: Chen, D. (2012). Online Retail II. UCI Machine Learning Repository. <a href="https://doi.org/10.24432/C5CG6D">doi.org/10.24432/C5CG6D</a>. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; cleaned and combined with simulated data.</p>
+    <p>Built by Alejandro C.</p>
+  </footer>
+</main>
+
+<script>
+const DATA = /*DATA*/null;
+const NS = "http://www.w3.org/2000/svg";
+const pct = (v, d = 0) => (v * 100).toFixed(d) + "%";
+const num = v => Math.round(v).toLocaleString("en-US");
+const time = s => Date.parse(s + "T00:00:00Z");
+const fmtDate = (s, o) => new Date(time(s)).toLocaleDateString("en-US", { timeZone: "UTC", ...o });
+const byDay = s => fmtDate(s, { day: "numeric", month: "short", year: "numeric" });
+const byMonth = s => fmtDate(s, { month: "short", year: "numeric" });
+const byQuarter = s => "Q" + (Math.floor(+s.slice(5, 7) / 3.01) + 1) + " " + s.slice(0, 4);
+
+function el(tag, attrs = {}, parent, text) {
+  const svgTags = ["svg", "g", "path", "line", "rect", "circle", "text"];
+  const node = svgTags.includes(tag) ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  if (parent) parent.append(node);
+  return node;
+}
+
+function legend(host, items, box) {
+  const wrap = el("div", { class: "legend" }, host);
+  for (const s of items) {
+    const item = el("span", {}, wrap);
+    el("i", { style: `background:${s.color}`, ...(box && { class: "box" }) }, item);
+    item.append(s.name);
+  }
+}
+
+function table(host, head, rows) {
+  const t = el("table", {}, host);
+  const tr = el("tr", {}, el("thead", {}, t));
+  head.forEach(h => el("th", { scope: "col" }, tr, h));
+  const body = el("tbody", {}, t);
+  rows.forEach(r => { const row = el("tr", {}, body); r.forEach(c => el("td", {}, row, c)); });
+}
+
+function tableView(host, head, rows) {
+  const d = el("details", {}, host);
+  el("summary", {}, d, "View as table");
+  const box = el("div", { class: "scroll" }, d);
+  // Se llena al abrir: algunas tablas tienen cientos de filas.
+  d.addEventListener("toggle", () => { if (d.open && !box.firstChild) table(box, head, rows()); });
+}
+
+function tooltip(chart) {
+  const tip = el("div", { class: "tip" }, chart);
+  return {
+    show(x, y, title, rows) {
+      tip.replaceChildren(el("div", {}, null, title));
+      for (const r of rows) {
+        const line = el("div", {}, tip);
+        if (r.color) el("i", { style: `background:${r.color}` }, line);
+        el("b", {}, line, r.value);
+        line.append(r.name);
+      }
+      const w = tip.offsetWidth, max = chart.clientWidth;
+      const left = x + 14 + w > max ? Math.max(0, x - w - 14) : x + 14;
+      tip.style.transform = `translate(${left}px, ${Math.max(0, y)}px)`;
+      tip.style.visibility = "visible";
+    },
+    hide() { tip.style.visibility = "hidden"; },
+  };
+}
+
+// Redibuja solo cuando cambia el ancho.
+function responsive(chart, draw) {
+  let width = 0;
+  new ResizeObserver(() => {
+    if (chart.clientWidth !== width) { width = chart.clientWidth; draw(width); }
+  }).observe(chart);
+}
+
+function lineChart(host, o) {
+  const chart = el("div", { class: "chart", tabindex: "0", role: "img", "aria-label": o.label }, host);
+  const tip = tooltip(chart);
+  let index = null, render = () => {};
+
+  responsive(chart, width => {
+    chart.querySelector("svg")?.remove();
+    const H = o.height || 260, m = { t: 12, r: width < 560 ? 12 : (o.right || 12), b: 28, l: 46 };
+    const svg = el("svg", { viewBox: `0 0 ${width} ${H}`, height: H, "aria-hidden": "true" });
+    chart.prepend(svg);
+    const t0 = time(o.x[0]), t1 = time(o.x.at(-1));
+    const X = s => m.l + (time(s) - t0) / (t1 - t0) * (width - m.l - m.r);
+    const Y = v => H - m.b - v / o.max * (H - m.t - m.b);
+
+    for (const b of o.bands || []) {
+      const x = X(b[0]);
+      el("rect", { x: x - 1, y: m.t, width: Math.max(3, X(b[1]) - x + 2), height: H - m.t - m.b,
+        fill: "var(--s2)", opacity: 0.28 }, svg);
+    }
+    for (const v of o.ticks) {
+      el("line", { x1: m.l, x2: width - m.r, y1: Y(v), y2: Y(v), stroke: v ? "var(--grid)" : "var(--axis)" }, svg);
+      el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg, o.format(v));
+    }
+    const years = ["2010-01-01", "2010-07-01", "2011-01-01", "2011-07-01"];
+    years.filter(s => time(s) >= t0 && (width >= 560 || s.endsWith("-01-01"))).forEach(s =>
+      el("text", { x: X(s), y: H - 6, "text-anchor": X(s) < m.l + 20 ? "start" : "middle" }, svg, byMonth(s)));
+    // Separa las etiquetas del final para que no se encimen.
+    const ends = o.series.filter(s => s.end).map(s => ({ s, y: Y(s.values.at(-1)) })).sort((a, b) => a.y - b.y);
+    ends.forEach((e, i) => { if (i) e.y = Math.max(e.y, ends[i - 1].y + 16); });
+    if (width >= 560) ends.forEach(({ s, y }) =>
+      el("text", { x: width - m.r + 8, y: y + 4, class: s.strong ? "strong" : "" }, svg, s.end));
+    for (const s of o.series) {
+      const path = s.values.map((v, i) => v == null ? "" : `${X(o.x[i]).toFixed(1)},${Y(v).toFixed(1)}`).filter(Boolean);
+      el("path", { d: "M" + path.join("L"), fill: "none", stroke: s.color, "stroke-width": 2,
+        "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    }
+    const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--ink-2)", visibility: "hidden" }, svg);
+    const dots = o.series.map(s => el("circle", { r: 4.5, fill: s.color, stroke: "var(--page)",
+      "stroke-width": 2, visibility: "hidden" }, svg));
+
+    render = () => {
+      const on = index !== null;
+      cross.setAttribute("visibility", on ? "visible" : "hidden");
+      dots.forEach(d => d.setAttribute("visibility", on ? "visible" : "hidden"));
+      if (!on) return tip.hide();
+      const x = X(o.x[index]);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x);
+      o.series.forEach((s, i) => { dots[i].setAttribute("cx", x); dots[i].setAttribute("cy", Y(s.values[index])); });
+      const rows = o.series.map(s => ({ color: s.color, value: o.exact(s.values[index]), name: s.name }));
+      tip.show(x, m.t, o.title(o.x[index]), rows);
+    };
+    svg.addEventListener("pointermove", e => {
+      const px = (e.clientX - svg.getBoundingClientRect().left);
+      const t = t0 + (px - m.l) / (width - m.l - m.r) * (t1 - t0);
+      index = o.x.reduce((best, s, i) => Math.abs(time(s) - t) < Math.abs(time(o.x[best]) - t) ? i : best, 0);
+      render();
+    });
+    svg.addEventListener("pointerleave", () => { index = null; render(); });
+    render();
+  });
+  chart.addEventListener("keydown", e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    index = Math.min(o.x.length - 1, Math.max(0, (index ?? -1) + step));
+    render();
+  });
+  chart.addEventListener("blur", () => { index = null; render(); });
+}
+
+function barChart(host, o) {
+  legend(host, o.series, true);
+  const chart = el("div", { class: "chart" }, host);
+  const tip = tooltip(chart);
+  responsive(chart, width => {
+    chart.querySelector("svg")?.remove();
+    const narrow = width < 560, bar = 18, gap = 2, group = o.series.length * (bar + gap) + (narrow ? 42 : 22);
+    const left = narrow ? 0 : 176, right = 52, H = o.rows.length * group;
+    const svg = el("svg", { viewBox: `0 0 ${width} ${H}`, height: H, role: "group", "aria-label": o.label });
+    chart.prepend(svg);
+    if (!narrow) el("line", { x1: left, x2: left, y1: 0, y2: H - 12, stroke: "var(--axis)" }, svg);
+    o.rows.forEach((row, i) => {
+      const top = i * group + (narrow ? 24 : 0);
+      el("text", narrow ? { x: 0, y: top - 8, class: "name" }
+        : { x: left - 12, y: top + o.series.length * (bar + gap) / 2 + 4, "text-anchor": "end", class: "name" }, svg, row.name);
+      row.values.forEach((v, k) => {
+        const y = top + k * (bar + gap), w = v / o.max * (width - left - right), r = 4;
+        const mark = el("path", { d: `M${left},${y}h${w - r}a${r},${r} 0 0 1 ${r},${r}v${bar - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${r - w}z`,
+          fill: o.series[k].color, tabindex: "0", role: "img",
+          "aria-label": `${row.name}, ${o.series[k].name}: ${pct(v, 1)}` }, svg);
+        el("text", { x: left + w + 8, y: y + 13.5, class: "strong" }, svg, pct(v, 1));
+        const show = () => { mark.style.opacity = .82; tip.show(left + w / 2, y + bar + 6, row.name, [{ color: o.series[k].color, value: pct(v, 1), name: o.series[k].name }]); };
+        const hide = () => { mark.style.opacity = 1; tip.hide(); };
+        mark.addEventListener("pointerenter", show); mark.addEventListener("focus", show);
+        mark.addEventListener("pointerleave", hide); mark.addEventListener("blur", hide);
+      });
+    });
+  });
+}
+
+const $ = id => document.getElementById(id);
+const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+
+// 1. Exactitud del inventario
+{
+  const d = DATA.accuracy, without = d.map(r => r.without_counts), fixed = d.map(r => r.with_counts);
+  document.querySelector('[data-v="without"]').textContent = pct(mean(without));
+  document.querySelector('[data-v="with"]').textContent = pct(mean(fixed), 1);
+  const series = [
+    { name: "With weekly counts", color: "var(--s1)", values: fixed, end: "With counts", strong: true },
+    { name: "Without counts", color: "var(--s2)", values: without, end: "Without counts", strong: true },
+  ];
+  legend($("accuracy"), series);
+  lineChart($("accuracy"), {
+    label: "Share of products with exact stock, with and without weekly counts",
+    x: d.map(r => r.date), series, max: 1, ticks: [0, .25, .5, .75, 1], format: v => pct(v), exact: v => pct(v), title: byDay, right: 108,
+  });
+  tableView($("accuracy"), ["Date", "With counts", "Without counts"],
+    () => d.map(r => [byDay(r.date), pct(r.with_counts), pct(r.without_counts)]));
+}
+
+// 2. Entregas y demanda atendida
+{
+  const months = [...new Set(DATA.deliveries.map(r => r.month))].sort();
+  const names = [...new Set(DATA.deliveries.map(r => r.supplier))];
+  const late = "Eastern Crafts";
+  const lookup = new Map(DATA.deliveries.map(r => [r.supplier + r.month, r]));
+  const series = [...names.filter(n => n !== late), late].map(n => ({
+    name: n, color: n === late ? "var(--s1)" : "var(--muted)", strong: n === late, end: n,
+    values: months.map(m => lookup.get(n + m)?.days ?? null),
+  }));
+  legend($("deliveries"), [{ name: late, color: "var(--s1)" }, { name: "Other four suppliers", color: "var(--muted)" }]);
+  lineChart($("deliveries"), {
+    label: "Average delivery days by supplier and month", x: months, series,
+    max: 28, ticks: [0, 7, 14, 21, 28], format: v => v, exact: v => v == null ? "–" : v.toFixed(1), title: byMonth,
+    right: 128, height: 300,
+  });
+  tableView($("deliveries"), ["Month", ...series.map(s => s.name)],
+    () => months.map((m, i) => [byMonth(m), ...series.map(s => s.values[i]?.toFixed(1) ?? "–")]));
+
+  const quarters = [...new Set(DATA.served.map(r => r.quarter))].sort();
+  const pick = flag => quarters.map(q => DATA.served.find(r => r.quarter === q && r.is_late_supplier === flag).served);
+  const servedSeries = [
+    { name: "Other suppliers", color: "var(--muted)", values: pick(false), end: "Other suppliers" },
+    { name: late, color: "var(--s1)", values: pick(true), end: late, strong: true },
+  ];
+  legend($("served"), servedSeries);
+  lineChart($("served"), {
+    label: "Share of demand served by quarter", x: quarters, series: servedSeries,
+    max: 1, ticks: [0, .25, .5, .75, 1], format: v => pct(v), exact: v => pct(v, 1), title: byQuarter, right: 128, height: 230,
+  });
+  tableView($("served"), ["Quarter", ...servedSeries.map(s => s.name)],
+    () => quarters.map((q, i) => [byQuarter(q), ...servedSeries.map(s => pct(s.values[i], 1))]));
+}
+
+// 3. Fuga de datos
+{
+  const f = DATA.forecast;
+  const series = [{ name: "Reported in testing", color: "var(--s2)" }, { name: "In real operation", color: "var(--s1)" }];
+  const rows = [
+    { name: "Leaky model", values: [f.leaky_reported, f.leaky_real] },
+    { name: "Honest model", values: [f.honest, f.honest] },
+    { name: "8-week median", values: [f.median, f.median] },
+  ];
+  barChart($("forecast"), { label: "Forecast error by model", series, rows, max: .6 });
+}
+
+// 4. Políticas de compra
+{
+  const series = [{ name: "All products", color: "var(--muted)" }, { name: "Eastern Crafts products", color: "var(--s1)" }];
+  const rows = DATA.policies.map(p => ({ name: p.policy, values: [p.served, p.served_late_supplier] }));
+  barChart($("policies"), { label: "Demand served by purchasing rule", series, rows, max: 1 });
+  table($("policy-table"), ["Purchasing rule", "Served", "Average stock", "Lost sales"],
+    DATA.policies.map(p => [p.policy, pct(p.served, 1), num(p.stock), "£" + num(p.lost_value)]));
+}
+
+// 5. Explorador de productos
+{
+  const days = DATA.accuracy.map(r => r.date), select = $("product");
+  DATA.stock.forEach((p, i) => el("option", { value: i }, select, `${p.product} (${p.sku})`));
+  const bands = [];
+  for (const d of DATA.unreliable) {
+    const last = bands.at(-1);
+    if (last && time(d) - time(last[1]) === 864e5) last[1] = d; else bands.push([d, d]);
+  }
+  const draw = () => {
+    const p = DATA.stock[select.value], top = Math.max(...p.stock, 4);
+    const base = 10 ** Math.floor(Math.log10(top / 4));
+    const step = [1, 2, 2.5, 5, 10].map(k => k * base).find(s => s * 4 >= top && Number.isInteger(s)) || Math.ceil(top / 4);
+    const empty = p.stock.filter(v => v === 0).length;
+    $("product-info").textContent = `Supplied by ${p.supplier}. Average stock ${num(mean(p.stock))} units; ended ${empty} of ${days.length} days with none.`;
+    $("stock").replaceChildren();
+    lineChart($("stock"), {
+      label: `Daily stock of ${p.product}`, x: days, bands,
+      series: [{ name: "units in stock", color: "var(--s1)", values: p.stock }],
+      max: step * 4, ticks: [0, 1, 2, 3, 4].map(k => k * step), format: num, exact: num,
+      title: s => byDay(s) + (DATA.unreliable.includes(s) ? " (unconfirmed)" : ""),
+    });
+    tableView($("stock"), ["Date", "Units in stock"], () => days.map((d, i) => [byDay(d), num(p.stock[i])]));
+  };
+  select.addEventListener("change", draw);
+  draw();
+}
+</script>
+</body>
+</html>
